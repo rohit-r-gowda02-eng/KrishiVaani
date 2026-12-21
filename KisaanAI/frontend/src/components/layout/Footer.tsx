@@ -36,7 +36,7 @@ export default function Footer() {
               Terms
             </a>
             <a
-              href="https://github.com"
+              href="https://github.com/rohit-r-gowda02-eng/KrishiVaani"
               target="_blank"
               rel="noopener noreferrer"
               className="text-cream/70 hover:text-gold transition-colors text-sm"
@@ -44,7 +44,9 @@ export default function Footer() {
               GitHub
             </a>
             <a
-              href="#"
+              href="https://aura-personal-display.lovable.app/#about"
+              target="_blank"
+              rel="noopener noreferrer"
               className="text-cream/70 hover:text-gold transition-colors text-sm"
             >
               Contact
@@ -54,7 +56,7 @@ export default function Footer() {
           {/* Social Icons */}
           <div className="flex justify-center md:justify-end">
             <a
-              href="https://github.com"
+              href="https://github.com/rohit-r-gowda02-eng/KrishiVaani"
               target="_blank"
               rel="noopener noreferrer"
               className="text-cream/70 hover:text-gold transition-colors"

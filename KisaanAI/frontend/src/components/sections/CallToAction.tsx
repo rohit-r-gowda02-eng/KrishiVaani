@@ -70,7 +70,7 @@ export default function CallToAction() {
             Schedule a Demo
           </a>
           <a
-            href="https://github.com"
+            href="https://github.com/rohit-r-gowda02-eng/KrishiVaani"
             target="_blank"
             rel="noopener noreferrer"
             className="border-2 border-cream/30 text-cream rounded-full px-10 py-4 hover:bg-cream/10 transition-all duration-200 flex items-center gap-2 text-lg"
