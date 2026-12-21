@@ -1,0 +1,48 @@
+# Dependencies
+**/node_modules/
+
+# Environment variables and secrets
+.env
+.env.local
+.env.*.local
+
+# Next.js
+**/.next/
+**/out/
+
+# Build files
+**/build/
+**/dist/
+
+# Testing
+**/coverage/
+
+# Database
+*.db
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# System files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# TypeScript
+*.tsbuildinfo
+
+# Vercel
+.vercel/
+
+# Temporary debugging and backup files
+KisaanAI/KisaanAI/frontend/*.bak
+KisaanAI/KisaanAI/frontend/fix-*.js
+KisaanAI/KisaanAI/frontend/fix_prompt*.js
+KisaanAI/KisaanAI/frontend/sarvam_res.json
+KisaanAI/KisaanAI/result*.json
+KisaanAI/KisaanAI/frontend/**/*.bak
