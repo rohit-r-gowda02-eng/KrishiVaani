@@ -19,9 +19,9 @@ function maskSecret(value?: string): string {
 export async function GET() {
   const checks = {
     required: {
-      MISTRAL_API_KEY: {
-        configured: isConfigured(process.env.MISTRAL_API_KEY),
-        preview: maskSecret(process.env.MISTRAL_API_KEY),
+      GROQ_API_KEY: {
+        configured: isConfigured(process.env.GROQ_API_KEY),
+        preview: maskSecret(process.env.GROQ_API_KEY),
       },
     },
     optional: {
