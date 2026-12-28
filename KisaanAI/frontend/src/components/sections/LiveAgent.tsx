@@ -21,19 +21,6 @@ declare global {
   }
 }
 
-// ─── Speaker map for Sarvam TTS (valid bulbul:v3 speakers) ────────────────────
-const SPEAKER_MAP: Record<string, string> = {
-  'hi-IN': 'priya',
-  'kn-IN': 'kavitha',
-  'en-IN': 'priya',
-  'ta-IN': 'priya',
-  'te-IN': 'priya',
-  'ml-IN': 'priya',
-  'mr-IN': 'priya',
-  'bn-IN': 'priya',
-  'gu-IN': 'priya',
-}
-
 export default function LiveAgent() {
   // ─── UI State ─────────────────────────────────────────────────────────────
   const [isCallActive, setIsCallActive]           = useState(false)
@@ -58,7 +45,6 @@ export default function LiveAgent() {
   const submitTimeoutRef  = useRef<NodeJS.Timeout | null>(null)
   const transcriptBufRef  = useRef('')
   const messagesEndRef    = useRef<HTMLDivElement>(null)
-  const groqModelRef      = useRef<string>('')  // cached after first successful model fetch
 
   // Keep refs in sync with state
   useEffect(() => { messagesRef.current = messages }, [messages])
@@ -70,73 +56,6 @@ export default function LiveAgent() {
     console.log(`[Phase] ${phaseRef.current} → ${p}`)
     phaseRef.current = p
     setPhase(p)
-  }, [])
-
-  // ─── Groq model auto-detection (cached, never breaks on model deprecation) ─
-  const getGroqModel = useCallback(async (groqKey: string): Promise<string> => {
-    if (groqModelRef.current) return groqModelRef.current
-    try {
-      const res = await fetch('https://api.groq.com/openai/v1/models', {
-        headers: { 'Authorization': `Bearer ${groqKey}` }
-      })
-      const data = await res.json()
-      const ids: string[] = (data.data || []).map((m: any) => m.id as string)
-      // Exclude non-chat / specialized models
-      const BAD = ['whisper', 'guard', 'vision', 'tts', 'canopylabs', 'distil', 'playai', 'preview', 'orpheus', 'safeguard']
-      const chatIds = ids.filter(id => !BAD.some(b => id.toLowerCase().includes(b)))
-      // Active Groq chat models with excellent multilingual capabilities
-      const preferred = ['qwen/qwen3.8-27b', 'openai/gpt-oss-20b', 'openai/gpt-oss-120b', 'allam-2-7b']
-      const model =
-        preferred.find(p => chatIds.includes(p)) ||
-        chatIds.find(id => preferred.some(p => id.toLowerCase().includes(p))) ||
-        chatIds[0] ||
-        'qwen/qwen3.8-27b'
-      console.log('[Groq] ✅ Using model:', model, '| Chat models available:', chatIds.join(', '))
-      groqModelRef.current = model
-      return model
-    } catch (e) {
-      console.warn('[Groq] Model list failed, falling back to qwen/qwen3.8-27b')
-      groqModelRef.current = 'qwen/qwen3.8-27b'
-      return 'qwen/qwen3.8-27b'
-    }
-  }, [])
-
-  // ─── Sarvam TTS — called directly from browser (server network is blocked) ─
-  const callSarvamTTS = useCallback(async (text: string, lang: string): Promise<string | null> => {
-    const sarvamKey = process.env.NEXT_PUBLIC_SARVAM_API_KEY || ''
-    if (!sarvamKey || !text.trim()) {
-      console.warn('[Sarvam] No key or empty text')
-      return null
-    }
-    try {
-      const speaker = SPEAKER_MAP[lang] || 'priya'
-      console.log(`[Sarvam] Requesting TTS for lang=${lang}, speaker=${speaker}, text=${text.slice(0, 50)}...`)
-      const res = await fetch('https://api.sarvam.ai/text-to-speech', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'api-subscription-key': sarvamKey,
-        },
-        body: JSON.stringify({
-          text: text.trim().slice(0, 500),
-          language_code: lang,
-          speaker,
-          pace: 1.0,
-          speech_sample_rate: 16000,
-          model: 'bulbul:v3',
-        })
-      })
-      const data = await res.json()
-      if (data?.audios?.[0]) {
-        console.log('[Sarvam] ✅ Browser TTS success, received audio chunk')
-        return data.audios[0] as string
-      }
-      console.error('[Sarvam] No audio in response:', JSON.stringify(data).slice(0, 200))
-      return null
-    } catch (e: any) {
-      console.error('[Sarvam] Browser TTS error:', e.message)
-      return null
-    }
   }, [])
 
   // ─── Start mic ────────────────────────────────────────────────────────────
@@ -310,7 +229,7 @@ export default function LiveAgent() {
     }
   }, [startListening, stopListening, triggerEndCall])
 
-  // ─── Handle user message — Groq (browser) + Sarvam TTS (browser) ─────────
+  // ─── Handle user message — secure server-side /api/chat (Groq + Sarvam) ──
   const handleUserSubmit = useCallback(async (transcript: string) => {
     const userId = conversationIdRef.current
     if (!transcript.trim() || !userId) { setCallPhase('listening'); startListening(); return }
@@ -327,48 +246,25 @@ export default function LiveAgent() {
     }))
 
     try {
-      // Step 1: Get system prompt from server (no external AI call needed)
-      const promptRes = await fetch('/api/prompt', {
+      const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ transcript, language: languageRef.current, userId, farmerId: 'farmer-001', history: historyForApi })
-      })
-      const { systemPrompt } = await promptRes.json()
-
-      // Step 2: Call Groq directly from browser (server network is blocked)
-      const groqKey = process.env.NEXT_PUBLIC_GROQ_API_KEY || ''
-      if (!groqKey) throw new Error('NEXT_PUBLIC_GROQ_API_KEY not set in .env.local')
-      const groqModel = await getGroqModel(groqKey)
-      const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${groqKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model: groqModel,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            ...historyForApi,
-            { role: 'user', content: transcript }
-          ],
-          max_tokens: 300,
-          temperature: 0.65
+          transcript,
+          language: languageRef.current,
+          userId,
+          farmerId: 'farmer-001',
+          history: historyForApi
         })
       })
-      const groqData = await groqRes.json()
-      if (!groqRes.ok) throw new Error(groqData.error?.message || `Groq HTTP ${groqRes.status}`)
 
-      let rawReply: string = groqData.choices?.[0]?.message?.content || ''
-      if (!rawReply) throw new Error('Empty response from Groq')
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
 
-      let endCall = false
-      if (rawReply.includes('[END_CALL]')) { endCall = true; rawReply = rawReply.replace(/\[END_CALL\]/g, '').trim() }
-      const reply = rawReply.trim()
-
-      const aiMsg: Message = { id: (Date.now() + 1).toString(), role: 'ASSISTANT', content: reply, timestamp: new Date() }
+      const aiMsg: Message = { id: (Date.now() + 1).toString(), role: 'ASSISTANT', content: data.reply, timestamp: new Date() }
       setMessages(prev => [...prev, aiMsg])
 
-      // Step 3: Convert reply to speech via Sarvam (browser-side — server network is blocked)
-      const audio = await callSarvamTTS(reply, languageRef.current)
-      playAudio(audio, endCall)
+      playAudio(data.audio || null, !!data.endCall)
 
     } catch (err: any) {
       console.error('[Submit] error:', err.message)
@@ -380,7 +276,7 @@ export default function LiveAgent() {
       setCallPhase('listening')
       startListening()
     }
-  }, [playAudio, setCallPhase, startListening, getGroqModel, callSarvamTTS])
+  }, [playAudio, setCallPhase, startListening])
 
   // ─── Start call ───────────────────────────────────────────────────────────
   const startCall = async () => {
@@ -409,42 +305,16 @@ export default function LiveAgent() {
     try {
       const welcomePrompt = language === 'kn-IN' ? 'ನಮಸ್ಕಾರ' : language === 'hi-IN' ? 'नमस्ते' : 'Hello'
 
-      // Step 1: Get system prompt from server
-      const promptRes = await fetch('/api/prompt', {
+      const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ transcript: welcomePrompt, language, userId: convId, farmerId: 'farmer-001', history: [] })
       })
-      const { systemPrompt } = await promptRes.json()
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
 
-      // Step 2: Call Groq directly from browser
-      const groqKey = process.env.NEXT_PUBLIC_GROQ_API_KEY || ''
-      if (!groqKey) throw new Error('NEXT_PUBLIC_GROQ_API_KEY not set in .env.local')
-      const groqModel = await getGroqModel(groqKey)
-      const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${groqKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: groqModel,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: welcomePrompt }
-          ],
-          max_tokens: 200,
-          temperature: 0.65
-        })
-      })
-      const groqData = await groqRes.json()
-      if (!groqRes.ok) throw new Error(groqData.error?.message || `Groq HTTP ${groqRes.status}`)
-
-      let reply: string = groqData.choices?.[0]?.message?.content?.replace(/\[END_CALL\]/g, '').trim() || ''
-      if (!reply) throw new Error('Empty response from Groq')
-
-      setMessages([{ id: '1', role: 'ASSISTANT', content: reply, timestamp: new Date() }])
-
-      // Step 3: TTS via Sarvam browser-side
-      const audio = await callSarvamTTS(reply, language)
-      playAudio(audio, false)
+      if (data.reply) setMessages([{ id: '1', role: 'ASSISTANT', content: data.reply, timestamp: new Date() }])
+      playAudio(data.audio || null, !!data.endCall)
 
     } catch (err: any) {
       console.error('[startCall]', err.message)
