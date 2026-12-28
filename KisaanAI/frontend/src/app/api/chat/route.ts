@@ -6,9 +6,26 @@ import { textToSpeech } from '../../../lib/sarvam';
 
 // Lazy init to avoid crashing at module load if DB not ready
 let prisma: PrismaClient | null = null;
-function getPrisma(): PrismaClient {
-  if (!prisma) prisma = new PrismaClient();
-  return prisma;
+function getPrisma(): PrismaClient | null {
+  try {
+    if (!prisma) prisma = new PrismaClient();
+    return prisma;
+  } catch (e) {
+    console.warn('[DB] PrismaClient unavailable:', e);
+    return null;
+  }
+}
+
+async function saveConversation(userId: string, userMessage: string, aiMessage: string) {
+  try {
+    const client = getPrisma();
+    if (!client) return;
+    await client.conversation.create({
+      data: { userId, userMessage, aiMessage },
+    });
+  } catch (e) {
+    console.error('[DB]', e);
+  }
 }
 
 // Groq API — Free, ultra-fast, OpenAI-compatible, server-side only
@@ -126,11 +143,7 @@ When farmer says goodbye → warm farewell + [END_CALL].`;
         console.error('[TTS]', e);
         return null;
       }),
-      getPrisma()
-        .conversation.create({
-          data: { userId, userMessage: transcript, aiMessage: reply },
-        })
-        .catch((e) => console.error('[DB]', e)),
+      saveConversation(userId, transcript, reply),
     ]).then((results) => [results[0].status === 'fulfilled' ? results[0].value : null]);
 
     console.log(`[API] ✅ Reply: "${reply.substring(0, 60)}..." | Audio: ${audioBase64 ? 'YES' : 'NO'} | EndCall: ${endCall}`);

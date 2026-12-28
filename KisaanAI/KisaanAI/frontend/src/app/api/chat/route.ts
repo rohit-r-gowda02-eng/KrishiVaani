@@ -6,9 +6,26 @@ import { textToSpeech } from '../../../lib/sarvam';
 
 let prisma: PrismaClient | null = null;
 
-function getPrisma(): PrismaClient {
-  if (!prisma) prisma = new PrismaClient();
-  return prisma;
+function getPrisma(): PrismaClient | null {
+  try {
+    if (!prisma) prisma = new PrismaClient();
+    return prisma;
+  } catch (e) {
+    console.warn('[DB] PrismaClient unavailable:', e);
+    return null;
+  }
+}
+
+async function saveConversation(userId: string, userMessage: string, aiMessage: string) {
+  try {
+    const client = getPrisma();
+    if (!client) return;
+    await client.conversation.create({
+      data: { userId, userMessage, aiMessage },
+    });
+  } catch (error) {
+    console.error('[DB]', error);
+  }
 }
 
 const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
@@ -137,15 +154,7 @@ When farmer says goodbye → warm farewell + [END_CALL].`;
         return null;
       }),
 
-      getPrisma()
-        .conversation.create({
-          data: {
-            userId,
-            userMessage: transcript,
-            aiMessage: reply,
-          },
-        })
-        .catch((error) => console.error('[DB]', error)),
+      saveConversation(userId, transcript, reply),
     ]);
 
     const audioBase64 = results[0].status === 'fulfilled' ? results[0].value : null;
